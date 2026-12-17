@@ -1,0 +1,10 @@
+[theme]
+base="light"
+primaryColor="#a44422"
+backgroundColor="#fcfaf5"
+secondaryBackgroundColor="#efece3"
+textColor="#173a39"
+[browser]
+gatherUsageStats=false
+[server]
+address="127.0.0.1"
