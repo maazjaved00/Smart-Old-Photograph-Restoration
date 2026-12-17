@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#173a39}nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:6px 0 12px}button,select{padding:8px 12px;background:#fff;border:1px solid #bccbc8;border-radius:7px;color:inherit;cursor:pointer}button:hover{background:#e6eeeb}#apply{background:#17584e;color:white}canvas{display:block;margin:auto;touch-action:none;cursor:crosshair;max-width:100%}#note{color:#8d401d;margin:8px 0}input{accent-color:#a44422}section{background:#eeeae1;padding:8px;border-radius:8px}label{display:flex;gap:5px;align-items:center}
+</style>
+<nav><select id="action"><option value="255">Repair</option><option value="0">Protect</option></select>
+<label>Width <input id="size" type="range" min="1" max="50" value="7"><span id="px">7 px</span></label>
+<button id="undo">Undo</button><button id="clear">Clear strokes</button><button id="apply">Apply repair</button></nav>
+<nav><label>Before <input id="split" type="range" value="100" min="0" max="100"> After</label><label><input type="checkbox" id="mask"> Show mask</label><label><input type="checkbox" id="marks" checked> Show strokes</label></nav>
+<div id="note">Draw over missed damage. Apply repair to update the result below.</div>
+<section><canvas id="view"></canvas></section>
+<script>
+const el=id=>document.getElementById(id), c=el('view'),ctx=c.getContext('2d')
+let strokes=[],drawing=false,imgs=[],ready=false,dirty=false,id='',generation=0
+function send(type,args={}){parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...args},'*')}
+function resize(){send('setFrameHeight',{height:document.body.scrollHeight+12})}
+function paint(){
+ if(!ready)return
+ let w=c.width,h=c.height,x=Math.round(w*el('split').value/100)
+ ctx.drawImage(imgs[0],0,0)
+ if(x)ctx.drawImage(imgs[1],0,0,x,h,0,0,x,h)
+ if(el('mask').checked)ctx.drawImage(imgs[2],0,0)
+ if(x>0&&x<w){ctx.fillStyle='white';ctx.fillRect(x,0,2,h)}
+ if(el('marks').checked)for(let s of strokes){
+ ctx.beginPath();ctx.lineWidth=s.width;ctx.lineCap=ctx.lineJoin='round'
+ ctx.strokeStyle=s.value?'rgba(246,66,23,.65)':'rgba(0,179,178,.65)'
+ ctx.moveTo(...s.points[0]);for(let p of s.points)ctx.lineTo(...p)
+ if(s.points.length==1)ctx.lineTo(s.points[0][0]+.01,s.points[0][1])
+ ctx.stroke()}
+}
+function changed(){dirty=true;el('note').textContent=strokes.length+' strokes • Apply repair before changing settings or exporting.'; paint();resize()}
+function point(e){let r=c.getBoundingClientRect();return [Math.max(0,Math.min(c.width-1,Math.floor((e.clientX-r.left)*c.width/r.width))),Math.max(0,Math.min(c.height-1,Math.floor((e.clientY-r.top)*c.height/r.height)))]}
+c.onpointerdown=e=>{if(!ready||drawing||e.button!==0)return;c.setPointerCapture(e.pointerId);drawing=true;el('marks').checked=true;strokes.push({value:+el('action').value,width:+el('size').value,points:[point(e)]});changed()}
+c.onpointermove=e=>{if(drawing){strokes.at(-1).points.push(point(e));paint()}}
+c.onlostpointercapture=c.onpointerup=c.onpointercancel=()=>drawing=false
+el('undo').onclick=()=>{strokes.pop();changed()}
+el('clear').onclick=()=>{strokes=[];changed()}
+el('apply').onclick=()=>{if(!ready)return;dirty=false;el('note').textContent='Updating result…';el('marks').checked=el('mask').checked=false;el('split').value=100;send('setComponentValue',{value:{id,strokes,revision:Date.now()},dataType:'json'})}
+for(let key of ['mask','marks','split'])el(key).oninput=paint
+el('size').oninput=()=>el('px').textContent=el('size').value+' px'
+window.addEventListener('message',async e=>{
+ if(e.source!==parent||e.data.type!=='streamlit:render')return
+ const a=e.data.args,n=++generation
+ if(id!==a.id){dirty=false;id=a.id}
+ if(!dirty)strokes=a.strokes||[]
+ const next=await Promise.all([a.before,a.after,a.overlay].map(src=>new Promise(resolve=>{let img=new Image;img.onload=()=>resolve(img);img.src='data:image/png;base64,'+src})))
+ if(n!==generation)return
+ imgs=next;c.width=imgs[0].width;c.height=imgs[0].height;c.style.width=Math.min(900,c.width*1.65,760*c.width/c.height)+'px';ready=true
+ if(!dirty)el('note').textContent='Applied strokes: '+strokes.length+' • Red repairs damage. Teal protects detail. Slide left to see the input.'
+ paint();resize()
+})
+window.onresize=resize;send('componentReady',{apiVersion:1});resize()
+</script>
